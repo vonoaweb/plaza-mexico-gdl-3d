@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/components/infomodals.tsx","./src/components/plazalogo.tsx","./src/data/plazadata.ts","./src/data/wayfinding.ts","./src/scene/plazasceneengine.ts","./src/scene/textures.ts"],"version":"5.9.3"}
