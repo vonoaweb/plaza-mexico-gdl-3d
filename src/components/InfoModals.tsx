@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
@@ -39,6 +39,15 @@ export const InfoModals: React.FC<InfoModalsProps> = ({
   const [leasingPhone, setLeasingPhone] = useState('');
   const [leasingBrand, setLeasingBrand] = useState('');
 
+  useEffect(() => {
+    if (!activeModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeModal, onClose]);
+
   if (!activeModal) return null;
 
   const handleLeasingSubmit = (e: React.FormEvent) => {
@@ -49,7 +58,13 @@ export const InfoModals: React.FC<InfoModalsProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-heading"
+        onClick={(e) => e.stopPropagation()}
+      >
         <button className="modal-close-btn" onClick={onClose} aria-label="Cerrar ventana">
           <X size={18} />
         </button>
@@ -60,7 +75,7 @@ export const InfoModals: React.FC<InfoModalsProps> = ({
               <Sparkles size={14} />
               <span>Comunidad & Tradición en Guadalajara</span>
             </div>
-            <h2 className="modal-title">Eventos en Plaza México</h2>
+            <h2 id="modal-heading" className="modal-title">Eventos en Plaza México</h2>
             <p className="modal-lead">
               Más que compras: un punto de encuentro vecinal en Monraz y Providencia con tardes de
               lotería familiar, talleres, domingos Pet Friendly y estrenos en Cinépolis.
@@ -106,7 +121,7 @@ export const InfoModals: React.FC<InfoModalsProps> = ({
               <PawPrint size={14} />
               <span>Espacio Abierto & Familiar</span>
             </div>
-            <h2 className="modal-title">Reglamento Oficial Pet Friendly</h2>
+            <h2 id="modal-heading" className="modal-title">Reglamento Oficial Pet Friendly</h2>
             <p className="modal-lead">
               En Plaza México Guadalajara nos encanta recibir a toda tu familia, incluyendo a tus
               mascotas. Sigue estas 7 reglas oficiales de sana convivencia:
@@ -132,7 +147,7 @@ export const InfoModals: React.FC<InfoModalsProps> = ({
               <MapPin size={14} />
               <span>Av. México #3300 · Col. Monraz · Guadalajara</span>
             </div>
-            <h2 className="modal-title">Ubicación, Horarios y Renta de Locales</h2>
+            <h2 id="modal-heading" className="modal-title">Ubicación, Horarios y Renta de Locales</h2>
 
             <div className="contact-two-col">
               <div className="contact-info-box">

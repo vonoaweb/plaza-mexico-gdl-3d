@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Building2,
   Calendar,
+  ChevronLeft,
+  ChevronRight,
   Compass,
   Eye,
   EyeOff,
@@ -30,6 +32,7 @@ import {
   CategoryId,
   ENTRANCES,
   FEATURED_STORES,
+  FloorLevel,
   formatFloorLabel,
   MallEvent,
   STORES,
@@ -53,12 +56,14 @@ export default function App() {
   const engineRef = useRef<PlazaSceneEngine | null>(null);
   const markersLayerRef = useRef<HTMLDivElement | null>(null);
   const markerDomMapRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const catScrollRef = useRef<HTMLDivElement | null>(null);
 
   // 3D Scene Controls
   const [timeOfDay, setTimeOfDay] = useState<TimeOfDay>('day');
   const [floorFilter, setFloorFilter] = useState<FloorFilter>('all');
   const [roofOpen, setRoofOpen] = useState<boolean>(false);
   const [cameraMode, setCameraMode] = useState<CameraMode>('orbit');
+  const [walkFloor, setWalkFloor] = useState<FloorLevel>(0);
   const [showPins, setShowPins] = useState<boolean>(true);
   const showPinsRef = useRef<boolean>(true);
 
@@ -77,7 +82,6 @@ export default function App() {
   const [originEntrance, setOriginEntrance] = useState<string>(ENTRANCES[0].id);
   const [activeRoute, setActiveRoute] = useState<ComputedRoute | null>(null);
 
-  // Store counts per category
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: STORES.length };
     for (const s of STORES) {
@@ -86,7 +90,6 @@ export default function App() {
     return counts;
   }, []);
 
-  // Filtered directory list
   const filteredStores = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return STORES.filter((s) => {
@@ -101,7 +104,6 @@ export default function App() {
     });
   }, [activeCategory, searchQuery]);
 
-  // Quick search suggestions
   const searchSuggestions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return FEATURED_STORES.slice(0, 6);
@@ -116,17 +118,28 @@ export default function App() {
   const handleSelectStore = useCallback((store: StoreItem | null) => {
     setSelectedStore(store);
     setActiveRoute(null);
+    setHoverInfo(null);
     engineRef.current?.setWayfindingRoute(null);
     if (store) {
       setSearchOpen(false);
+      // Close Directory drawer on standard desktop/laptop widths so 3D plaza stays uncluttered
+      if (window.innerWidth < 1520) {
+        setDirectoryOpen(false);
+      }
+      setCameraMode('orbit');
       engineRef.current?.focusStore(store);
       if (store.floor === -1) {
         setFloorFilter('sotano');
         setRoofOpen(true);
-      } else if (store.floor === 0 && !store.anchor) {
-        setFloorFilter('pb');
-        setRoofOpen(true);
-      } else if (store.floor === 1 && !store.anchor) {
+      } else if (store.floor === 0) {
+        if (store.anchor) {
+          setFloorFilter('all');
+          setRoofOpen(false);
+        } else {
+          setFloorFilter('pb');
+          setRoofOpen(true);
+        }
+      } else if (store.floor === 1) {
         setFloorFilter('pa');
         setRoofOpen(true);
       }
@@ -138,7 +151,6 @@ export default function App() {
   const handleSelectStoreRef = useRef(handleSelectStore);
   handleSelectStoreRef.current = handleSelectStore;
 
-  // Imperative 60fps 2D spatial pin projection (zero React re-renders per frame!)
   const handleProjectMarkers = useCallback((markers: ProjectedMarker[]) => {
     const layer = markersLayerRef.current;
     if (!layer) return;
@@ -158,25 +170,27 @@ export default function App() {
       if (!btn) {
         btn = document.createElement('button');
         btn.className = 'spatial-pin';
+        btn.dataset.markerId = m.id;
         btn.innerHTML = `<span class="spatial-pin-dot"></span><span class="spatial-pin-text"><span class="spatial-pin-title"></span><span class="spatial-pin-sub"></span></span>`;
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           const sid = btn!.dataset.storeId;
+          const mid = btn!.dataset.markerId;
           if (sid) {
             const found = STORES.find((st) => st.id === sid);
             if (found) handleSelectStoreRef.current(found);
-          } else if (m.id === 'lm-esc-sub') {
+          } else if (mid === 'lm-esc-sub') {
             setFloorFilter('pb');
             setRoofOpen(true);
-            engineRef.current?.setFloorFilter('pb');
-            engineRef.current?.flyToCoords([4, 15, 13], [4, 1.5, -3]);
-          } else if (m.id === 'lm-parking-sub') {
-            engineRef.current?.flyToCoords([-24, 14, 14], [-30, -3.5, -6]);
+            engineRef.current?.setFloorFilter('pb', false);
+            engineRef.current?.flyToCoords([12, 18, 16], [4, 1.5, -3]);
+          } else if (mid === 'lm-parking-sub') {
+            engineRef.current?.flyToCoords([-18, 16, 14], [-31, -3.5, -8]);
           } else {
-            // Atrio Central landmark click -> fly into Atrium!
-            engineRef.current?.setRoofOpen(true);
+            setFloorFilter('pb');
             setRoofOpen(true);
-            engineRef.current?.flyToCoords([4, 15, 13], [4, 1.5, -3]);
+            engineRef.current?.setFloorFilter('pb', false);
+            engineRef.current?.flyToCoords([12, 18, 16], [4, 1.5, -3]);
           }
         });
         layer.appendChild(btn);
@@ -200,7 +214,6 @@ export default function App() {
       if (sub && sub.textContent !== (m.sublabel ?? '')) sub.textContent = m.sublabel ?? '';
     }
 
-    // Remove stale pins no longer in active projection list
     map.forEach((btn, id) => {
       if (!seenIds.has(id)) {
         btn.remove();
@@ -209,7 +222,6 @@ export default function App() {
     });
   }, []);
 
-  // Mount Three.js Engine once
   useEffect(() => {
     const el = mountRef.current;
     if (!el) return;
@@ -218,15 +230,22 @@ export default function App() {
       onSelectStore: (store) => {
         setSelectedStore(store);
         setActiveRoute(null);
+        setHoverInfo(null);
         engine.setWayfindingRoute(null);
         if (store) {
+          if (window.innerWidth < 1520) setDirectoryOpen(false);
           if (store.floor === -1) {
             setFloorFilter('sotano');
             setRoofOpen(true);
-          } else if (store.floor === 0 && !store.anchor) {
-            setFloorFilter('pb');
-            setRoofOpen(true);
-          } else if (store.floor === 1 && !store.anchor) {
+          } else if (store.floor === 0) {
+            if (store.anchor) {
+              setFloorFilter('all');
+              setRoofOpen(false);
+            } else {
+              setFloorFilter('pb');
+              setRoofOpen(true);
+            }
+          } else if (store.floor === 1) {
             setFloorFilter('pa');
             setRoofOpen(true);
           }
@@ -236,6 +255,10 @@ export default function App() {
         setHoverInfo(store ? { store, x, y } : null);
       },
       onProjectMarkers: handleProjectMarkers,
+      onFloorSync: (filter, isRoofOpen) => {
+        setFloorFilter(filter);
+        setRoofOpen(isRoofOpen);
+      },
     });
 
     engineRef.current = engine;
@@ -247,38 +270,51 @@ export default function App() {
     };
   }, [handleProjectMarkers]);
 
-  // Sync control actions with 3D Engine
   const handleTimeChange = (mode: TimeOfDay) => {
     setTimeOfDay(mode);
     engineRef.current?.setTimeOfDay(mode);
   };
 
   const handleFloorChange = (filter: FloorFilter) => {
+    setHoverInfo(null);
     setFloorFilter(filter);
     setRoofOpen(filter !== 'all');
     engineRef.current?.setFloorFilter(filter);
   };
 
   const handleToggleRoof = () => {
+    setHoverInfo(null);
     const next = !roofOpen;
     setRoofOpen(next);
     engineRef.current?.setRoofOpen(next);
   };
 
   const handleCameraMode = (mode: CameraMode) => {
+    setHoverInfo(null);
     setCameraMode(mode);
+    if (mode === 'walk') {
+      const targetWalkFloor: FloorLevel = floorFilter === 'sotano' ? -1 : floorFilter === 'pa' ? 1 : 0;
+      setWalkFloor(targetWalkFloor);
+    }
     engineRef.current?.setCameraMode(mode);
   };
 
+  const handleWalkFloorSelect = (fl: FloorLevel) => {
+    setWalkFloor(fl);
+    engineRef.current?.setWalkFloor(fl);
+  };
+
   const handleResetView = () => {
+    setHoverInfo(null);
     setCameraMode('orbit');
     setFloorFilter('all');
     setRoofOpen(false);
+    setActiveCategory('all');
+    setSearchQuery('');
     setActiveRoute(null);
     setSelectedStore(null);
-    engineRef.current?.setFloorFilter('all');
+    catScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
     engineRef.current?.setWayfindingRoute(null);
-    engineRef.current?.focusStore(null);
     engineRef.current?.resetView();
   };
 
@@ -289,6 +325,7 @@ export default function App() {
   };
 
   const handleCategoryClick = (catId: CategoryId) => {
+    setHoverInfo(null);
     setActiveCategory(catId);
     engineRef.current?.setActiveCategory(catId);
     if (catId !== 'all') {
@@ -297,24 +334,30 @@ export default function App() {
     }
   };
 
+  const scrollCategories = (dir: -1 | 1) => {
+    catScrollRef.current?.scrollBy({ left: dir * 240, behavior: 'smooth' });
+  };
+
   const handleZoneClick = (zone: ZoneMeta) => {
+    setHoverInfo(null);
     setCameraMode('orbit');
+    setZonesOpen(false);
     if (zone.id === 'D') {
       setFloorFilter('sotano');
       setRoofOpen(true);
-      engineRef.current?.setFloorFilter('sotano');
+      engineRef.current?.setFloorFilter('sotano', false);
     } else if (zone.id === 'D33') {
       setFloorFilter('pa');
       setRoofOpen(true);
-      engineRef.current?.setFloorFilter('pa');
+      engineRef.current?.setFloorFilter('pa', false);
     } else if (zone.id === 'B' || zone.id === 'C') {
       setFloorFilter('pb');
       setRoofOpen(true);
-      engineRef.current?.setFloorFilter('pb');
+      engineRef.current?.setFloorFilter('pb', false);
     } else {
       setFloorFilter('all');
       setRoofOpen(false);
-      engineRef.current?.setFloorFilter('all');
+      engineRef.current?.setFloorFilter('all', false);
     }
     engineRef.current?.flyToCoords(zone.cameraPos, zone.focusPos);
   };
@@ -346,15 +389,18 @@ export default function App() {
     if (ev.id === 'estrenos-cinepolis') {
       setFloorFilter('sotano');
       setRoofOpen(true);
-      engineRef.current?.setFloorFilter('sotano');
+      engineRef.current?.setFloorFilter('sotano', false);
     } else {
+      setFloorFilter('pb');
       setRoofOpen(true);
-      engineRef.current?.setRoofOpen(true);
+      engineRef.current?.setFloorFilter('pb', false);
     }
     engineRef.current?.flyToCoords(ev.cameraPos, ev.focusPos);
   };
 
   const isNight = timeOfDay === 'night';
+  const allCat = CATEGORIES[0];
+  const scrollCats = CATEGORIES.slice(1);
 
   return (
     <div className={`app-root ${isNight ? 'theme-night' : ''}`}>
@@ -364,7 +410,7 @@ export default function App() {
       {/* 60fps Projected Spatial 3D Landmark Pins */}
       <div ref={markersLayerRef} className="markers-layer" />
 
-      {/* Subtle Hover Tooltip over 3D Storefront */}
+      {/* Hover Tooltip over 3D Storefront */}
       {hoverInfo && !selectedStore && (
         <div
           className="hover-tooltip"
@@ -470,7 +516,6 @@ export default function App() {
             )}
           </div>
 
-          {/* Primary Navigation Actions */}
           <nav className="nav-actions" aria-label="Navegación Plaza México">
             <button
               className={`nav-pill ${directoryOpen ? 'active' : 'primary'}`}
@@ -480,45 +525,65 @@ export default function App() {
               <span className="hide-sm">Directorio</span>
               <span className="nav-badge">{STORES.length}</span>
             </button>
-            <button
-              className="nav-pill"
-              onClick={() => setActiveModal('events')}
-            >
+            <button className="nav-pill" onClick={() => setActiveModal('events')}>
               <Calendar size={15} />
               <span className="hide-sm">Eventos</span>
             </button>
-            <button
-              className="nav-pill"
-              onClick={() => setActiveModal('petfriendly')}
-            >
+            <button className="nav-pill" onClick={() => setActiveModal('petfriendly')}>
               <PawPrint size={15} />
               <span className="hide-sm">Pet Friendly</span>
             </button>
-            <button
-              className="nav-pill"
-              onClick={() => setActiveModal('contact')}
-            >
+            <button className="nav-pill" onClick={() => setActiveModal('contact')}>
               <Info size={15} />
               <span className="hide-sm">Contacto</span>
             </button>
           </nav>
         </div>
 
-        {/* Category Filter Chips */}
-        <div className="category-strip" role="tablist" aria-label="Categorías comerciales">
-          {CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              role="tab"
-              aria-selected={activeCategory === cat.id}
-              className={`cat-pill ${activeCategory === cat.id ? 'active' : ''}`}
-              onClick={() => handleCategoryClick(cat.id)}
-            >
-              <span className="cat-dot" style={{ background: cat.color }} />
-              <span>{cat.shortLabel}</span>
-              <span className="cat-count">{categoryCounts[cat.id] ?? 0}</span>
-            </button>
-          ))}
+        {/* Category Filter Bar: Pinned "Todas" + Scroll Chevrons for effortless navigation! */}
+        <div className="category-bar-wrap" role="tablist" aria-label="Categorías comerciales">
+          <button
+            role="tab"
+            aria-selected={activeCategory === 'all'}
+            className={`cat-pill ${activeCategory === 'all' ? 'active' : ''}`}
+            onClick={() => handleCategoryClick('all')}
+          >
+            <span className="cat-dot" style={{ background: allCat.color }} />
+            <span>{allCat.shortLabel}</span>
+            <span className="cat-count">{categoryCounts.all}</span>
+          </button>
+
+          <button
+            className="category-scroll-btn"
+            onClick={() => scrollCategories(-1)}
+            aria-label="Desplazar categorías a la izquierda"
+          >
+            <ChevronLeft size={15} />
+          </button>
+
+          <div ref={catScrollRef} className="category-strip">
+            {scrollCats.map((cat) => (
+              <button
+                key={cat.id}
+                role="tab"
+                aria-selected={activeCategory === cat.id}
+                className={`cat-pill ${activeCategory === cat.id ? 'active' : ''}`}
+                onClick={() => handleCategoryClick(cat.id)}
+              >
+                <span className="cat-dot" style={{ background: cat.color }} />
+                <span>{cat.shortLabel}</span>
+                <span className="cat-count">{categoryCounts[cat.id] ?? 0}</span>
+              </button>
+            ))}
+          </div>
+
+          <button
+            className="category-scroll-btn"
+            onClick={() => scrollCategories(1)}
+            aria-label="Desplazar categorías a la derecha"
+          >
+            <ChevronRight size={15} />
+          </button>
         </div>
       </header>
 
@@ -557,7 +622,7 @@ export default function App() {
                       {z.id}
                     </span>
                     <span className="zone-btn-text">
-                      <span className="zone-btn-title">{z.name.split('·')[1]?.trim() ?? z.name}</span>
+                      <span className="zone-btn-title">{z.shortTitle}</span>
                       <span className="zone-btn-sub">{z.floorLabel}</span>
                     </span>
                   </button>
@@ -615,9 +680,18 @@ export default function App() {
             {selectedStore.phone && (
               <div className="store-meta-row">
                 <Phone size={14} className="icon-green" />
-                <a href={`tel:${selectedStore.phone.replace(/[^+\d]/g, '')}`}>
-                  {selectedStore.phone}
-                </a>
+                <span className="phone-inline-group">
+                  {selectedStore.phone.split('/').map((rawNum, idx) => {
+                    const clean = rawNum.trim();
+                    const digits = clean.replace(/[^+\d]/g, '');
+                    return (
+                      <React.Fragment key={clean}>
+                        {idx > 0 && <span style={{ opacity: 0.45 }}>·</span>}
+                        <a href={`tel:${digits}`}>{clean}</a>
+                      </React.Fragment>
+                    );
+                  })}
+                </span>
               </div>
             )}
             {selectedStore.whatsapp && (
@@ -704,6 +778,29 @@ export default function App() {
             </button>
           </div>
 
+          {/* Quick In-Drawer Filter Input */}
+          <div className="drawer-search-bar">
+            <div className="search-input-box">
+              <Search size={14} style={{ opacity: 0.6, flexShrink: 0 }} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Filtrar locales en el directorio..."
+                aria-label="Filtrar locales en el directorio"
+              />
+              {searchQuery && (
+                <button
+                  className="icon-clear-btn"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpiar filtro"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="drawer-featured-strip">
             <div className="drawer-section-label">Marcas Ancla & Destacados</div>
             <div className="featured-chips">
@@ -744,21 +841,38 @@ export default function App() {
         </aside>
       )}
 
-      {/* ==================== WALK MODE HELPER BANNER ==================== */}
+      {/* ==================== WALK MODE HELPER BANNER (WITH FLOOR TELEPORT) ==================== */}
       {cameraMode === 'walk' && (
         <div className="walk-banner">
           <Footprints size={16} style={{ color: '#4ADE80' }} />
           <span>
-            Modo Peatón: mueve con <kbd>W</kbd>
+            <kbd>W</kbd>
             <kbd>A</kbd>
             <kbd>S</kbd>
-            <kbd>D</kbd> o flechas · arrastra para mirar alrededor
+            <kbd>D</kbd> o flechas · arrastra para mirar
           </span>
-          <button
-            className="btn-accent-sm"
-            onClick={() => handleCameraMode('orbit')}
-          >
-            Salir a Vista 3D
+          <div className="walk-floor-pills" aria-label="Nivel de caminata">
+            <button
+              className={`walk-floor-btn ${walkFloor === -1 ? 'active' : ''}`}
+              onClick={() => handleWalkFloorSelect(-1)}
+            >
+              Sótano
+            </button>
+            <button
+              className={`walk-floor-btn ${walkFloor === 0 ? 'active' : ''}`}
+              onClick={() => handleWalkFloorSelect(0)}
+            >
+              P. Baja
+            </button>
+            <button
+              className={`walk-floor-btn ${walkFloor === 1 ? 'active' : ''}`}
+              onClick={() => handleWalkFloorSelect(1)}
+            >
+              P. Alta
+            </button>
+          </div>
+          <button className="btn-accent-sm" onClick={() => handleCameraMode('orbit')}>
+            Salir
           </button>
         </div>
       )}
@@ -862,7 +976,7 @@ export default function App() {
             <button
               className={`dock-btn ${cameraMode === 'walk' ? 'active' : ''}`}
               onClick={() => handleCameraMode('walk')}
-              title="Caminar en primera persona por el atrio"
+              title="Caminar en primera persona"
             >
               <Footprints size={14} />
               <span>Caminar</span>
@@ -877,7 +991,7 @@ export default function App() {
             <button
               className="dock-btn"
               onClick={handleResetView}
-              title="Restablecer vista inicial"
+              title="Restablecer vista inicial y filtros"
             >
               <RotateCcw size={14} />
             </button>
