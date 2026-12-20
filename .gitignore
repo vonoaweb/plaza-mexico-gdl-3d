@@ -1,7 +1,6 @@
 # Dependencies & builds
 node_modules/
 dist/
-.wrangler/
 
 # Logs & OS files
 *.log
